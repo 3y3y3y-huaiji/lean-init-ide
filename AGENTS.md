@@ -43,7 +43,7 @@
 - **重型门禁交给 `CI · 应用`**：本地只跑轻量检查（`verify:docs` / `format:check` / `lint` / `typecheck` / 目标单测）；`CI · 应用` 会通过 `scripts/detect-changes.mjs` 自动按档裁剪，纯文档改动 5 秒完结，门禁升级时 [ci-refresh-open-prs.yml](.github/workflows/ci-refresh-open-prs.yml) 会自动刷新在途 PR。
 - **用户可见文本双语同步**：任何前端文案、课程或挑战必须同步更新 `src/i18n/`（通过 `locale-parity.test.ts` 与 `curriculum-invariants.test.ts`）。
 - **文档改动同步触发 `verify:docs`**：修改架构、工作流、脚本、版本、课时数或 ADR 时，同步对应唯一的权威文档。
-- **公开协作入口**：路线图与题库征集见 [Discussions](https://github.com/Qedium/lean-init-ide/discussions)（`#74` / `#75`）；本仓 [Issues](https://github.com/Qedium/lean-init-ide/issues) 接收 IDE 前端 Bug、Lesson Testing & Pedagogy 与 i18n 反馈；WASM 运行时 / LSP Worker / 内存与构建链问题走 [Qedium/lean4-wasm Issues](https://github.com/Qedium/lean4-wasm/issues)；代码合入走 [Pull Requests](https://github.com/Qedium/lean-init-ide/pulls)。
+- **公开协作入口**：路线图见 [Qedium 组织主页](https://github.com/Qedium)，题库征集见 [Discussion #75](https://github.com/Qedium/lean-init-ide/discussions/75)；本仓 [Issues](https://github.com/Qedium/lean-init-ide/issues) 接收 IDE 前端 Bug、Lesson Testing & Pedagogy 与 i18n 反馈；WASM 运行时 / LSP Worker / 内存与构建链问题走 [Qedium/lean4-wasm Issues](https://github.com/Qedium/lean4-wasm/issues)；代码合入走 [Pull Requests](https://github.com/Qedium/lean-init-ide/pulls)。
 - **面向人类的完整流程**（本地开发、门禁档位、分支与提交规范、Issue/PR 模板约定）写在 [CONTRIBUTING.md](CONTRIBUTING.md)；本文件只保留 Agent 必须遵守的硬约束。
 
 ## 5. 自动化 Agent 执行边界（工具中立）

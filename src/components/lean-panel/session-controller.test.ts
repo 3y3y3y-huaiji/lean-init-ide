@@ -58,7 +58,10 @@ describe('createSessionController', () => {
     Object.defineProperty(globalThis, 'crossOriginIsolated', { value: false, configurable: true });
   });
 
-  const makeHarness = (crossOriginIsolated = true, opts?: { deferRestore?: boolean }) => {
+  const makeHarness = (
+    crossOriginIsolated = true,
+    opts?: { deferRestore?: boolean; deferRuntime?: boolean; drainError?: boolean },
+  ) => {
     Object.defineProperty(globalThis, 'crossOriginIsolated', {
       value: crossOriginIsolated,
       configurable: true,
@@ -74,6 +77,7 @@ describe('createSessionController', () => {
     const transport = createFakeTransport();
     let onMemoryBytesCb: ((b: number) => void) | undefined;
     let onStatusCb: ((s: { state: string; message?: string }) => void) | undefined;
+    let resolveRuntime: (() => void) | undefined;
 
     const crashRecovery = {
       isRecoveryPending: () => false,
@@ -146,6 +150,7 @@ describe('createSessionController', () => {
             }),
       drainExtensionSelections: async () => {
         events.push('drain');
+        if (opts?.drainError) throw new Error('storage quota exceeded');
       },
       swBridge,
       diagnosticsView,
@@ -164,14 +169,19 @@ describe('createSessionController', () => {
           sendRequest: vi.fn(async () => ({})),
           dispose: vi.fn(),
         }) as never,
-      createRuntime: async (opts) => {
+      createRuntime: async (runtimeOptions) => {
         events.push('runtime');
-        onMemoryBytesCb = opts.onMemoryBytes;
-        onStatusCb = opts.onStatus;
-        opts.onStatus({ state: 'loading' });
-        opts.onStatus({ state: 'ready' });
+        onMemoryBytesCb = runtimeOptions.onMemoryBytes;
+        onStatusCb = runtimeOptions.onStatus;
+        runtimeOptions.onStatus({ state: 'loading' });
+        if (opts?.deferRuntime) {
+          await new Promise<void>((resolve) => {
+            resolveRuntime = resolve;
+          });
+        }
+        runtimeOptions.onStatus({ state: 'ready' });
         return {
-          arch: opts.arch,
+          arch: runtimeOptions.arch,
           server: transport.server as never,
           sampleMemoryBytes: async () => 500_000_000,
         };
@@ -184,6 +194,7 @@ describe('createSessionController', () => {
       diagnosticsView,
       startEl,
       resolveRestore: () => resolveRestore?.(),
+      resolveRuntime: () => resolveRuntime?.(),
       events,
       logs,
       statuses,
@@ -245,6 +256,74 @@ describe('createSessionController', () => {
 
     h.controller.stop();
     expect(h.controller.isReady()).toBe(false);
+    h.controller.dispose();
+  });
+
+  it('启动途中触发内存硬限会立即复位 Start 按钮并允许重新启动', async () => {
+    const h = makeHarness(true, { deferRuntime: true });
+    const startPromise = h.controller.start();
+    await flush();
+    expect(h.startEl.disabled).toBe(true);
+
+    // 热挂载解压峰值误触硬限：stop() 必须立刻把按钮从 disabled 复位。
+    h.emitMemory(1024 * 1024 * 1024);
+    expect(h.startEl.disabled).toBe(false);
+    expect(h.onReleaseMemory).toHaveBeenCalled();
+
+    h.resolveRuntime();
+    expect(await startPromise).toBe(false);
+    expect(h.startEl.disabled).toBe(false);
+    h.controller.dispose();
+  });
+
+  it('stop() 在启动挂起时也会解除 disabled，避免引擎异常停止后按钮锁死', async () => {
+    const h = makeHarness(true, { deferRuntime: true });
+    const startPromise = h.controller.start();
+    await flush();
+    expect(h.startEl.disabled).toBe(true);
+
+    h.controller.stop();
+    expect(h.startEl.disabled).toBe(false);
+    expect(h.startEl.textContent).toBe(t.start);
+
+    h.resolveRuntime();
+    expect(await startPromise).toBe(false);
+    h.controller.dispose();
+  });
+
+  it('扩展热挂载重启跳过 drain 与 restore，避免重复下载/重入把按钮锁死', async () => {
+    const h = makeHarness(true);
+    expect(await h.controller.start()).toBe(true);
+    expect(h.events.filter((event) => event === 'drain')).toHaveLength(1);
+    expect(h.events.filter((event) => event === 'restore')).toHaveLength(1);
+
+    await h.controller.restartForExtensions();
+    // 扩展重启不应再次进入 drain 或 restore，否则会与调用方形成环、并重复下载大包。
+    expect(h.events.filter((event) => event === 'drain')).toHaveLength(1);
+    expect(h.events.filter((event) => event === 'restore')).toHaveLength(1);
+    expect(h.events.filter((event) => event === 'runtime')).toHaveLength(2);
+    expect(h.startEl.disabled).toBe(false);
+    h.controller.dispose();
+  });
+
+  it('扩展队列抛错（如存储配额不足）也会复位 Start 按钮并回落失败态', async () => {
+    const h = makeHarness(true, { drainError: true });
+    expect(await h.controller.start()).toBe(false);
+    expect(h.startEl.disabled).toBe(false);
+    expect(h.crashRecovery.onStartFailed).toHaveBeenCalled();
+    h.controller.dispose();
+  });
+
+  it('wasm64 档位下 1928MB 不再触发预警，超过 80% 才进入 warning', async () => {
+    const h = makeHarness(true);
+    expect(await h.controller.start()).toBe(true);
+    h.controller.setArchCeiling('wasm64');
+
+    h.emitMemory(1928 * 1024 * 1024);
+    expect(h.logs.some((m) => m.includes('预警水位'))).toBe(false);
+
+    h.emitMemory(Math.ceil(3072 * 0.81) * 1024 * 1024);
+    expect(h.logs.some((m) => m.includes('预警水位'))).toBe(true);
     h.controller.dispose();
   });
 });

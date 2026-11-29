@@ -59,9 +59,10 @@ cross-origin CORS is required.
   wasm32 remains the default.
 - **Integrity**: the manifest pins each asset's byte count and SHA-256; verification happens at build-time
   download, Service Worker assembly, and before/after upload.
-- **Extension source selection**: Std / Batteries packs share the same policy as Init — the ModelScope
-  mirror first for Chinese-language / mainland-China clients, overridable via `?source=mirror|cdn` — so
-  course pages do not stall on a slow or unreachable R2 before falling back.
+- **Extension source selection**: Std / Batteries packs share the same policy as Init — a UTC+8
+  allow-list (mainland China + Hong Kong/Macau/Taiwan + Singapore/Malaysia) prefers the ModelScope
+  mirror; every other timezone (Europe/US, Japan/Korea, Australia/NZ, etc.) defaults to R2 first.
+  `?source=mirror|cdn` overrides it.
 - **Single entry point**: `criticalthinking.de5.net` is the Pages custom domain, so pages and `/cdn/`
   assets share one connection; `*.pages.dev` is only a fallback.
 
@@ -110,6 +111,9 @@ Access control, rate limiting and asset maintenance are covered in [OPERATIONS](
 - wasm64 loads Init by default and supports mounting the `Std / Lean` and `Mathlib` teaching-subset
   extensions on demand; lessons that require `Batteries` (wasm64 does not ship a Batteries pack yet)
   automatically fall back to wasm32.
+- wasm64 has its own memory-guard profile: the ~1.9 GiB Std + Mathlib baseline raises the soft / hard
+  thresholds to 90% / 97%, and idle soft recycling is delayed by 30 seconds so a short pause does not
+  tear down and re-mount the Worker.
 
 ## Directory layout
 

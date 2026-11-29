@@ -49,8 +49,8 @@
   （`config/lean4-runtime.json`）。实验性 wasm64（`config/lean4-wasm64-runtime.json`，前缀 `wasm-lean4/4.36.0-wasm64/`）
   共用同一个 `/cdn/` Pages Function 与 R2 / 魔搭分发路径，仅在用户手动切换时加载，默认仍是 wasm32。
 - **完整性**：清单固定每个资产的字节数与 SHA-256；构建期下载、SW 组装、上传前后分别校验。
-- **扩展包选源**：Std / Batteries 等扩展包与 Init 共用同一套策略——中文环境 / 中国大陆时区优先魔搭镜像，
-  `?source=mirror|cdn` 可覆盖；避免课程页先撞慢速或不可达的 R2 后才回退。
+- **扩展包选源**：Std / Batteries 等扩展包与 Init 共用同一套策略——UTC+8 白名单（中国大陆 + 港澳台 + 新加坡 / 马来西亚）优先魔搭镜像，
+  其余时区（欧美、日韩、澳新等）默认 R2 优先；`?source=mirror|cdn` 可覆盖。
 - **单一入口**：`criticalthinking.de5.net` 是 Pages 自定义域，页面与 `/cdn/` 资产共用同一条连接；`*.pages.dev` 仅作回退。
 
 Init 与 wasm 以 zstd（level 19）重新压缩，运行时从 136.45 MiB 降到约 102 MiB；
@@ -87,6 +87,7 @@ worker 启动时用 `public/vendor/zstddec.mjs` 的同源 wasm 解码，解压�
 - FileWorker 以退出码 2 请求重启时重放 initialize + didOpen；启动后 15s 内反复退出
   会触发重启风暴保护，避免无限重挂上百 MB 的库。
 - wasm64 默认加载 Init，支持按需挂载 `Std / Lean` 与 `Mathlib` 教学子集扩展；需要 `Batteries` 的课程（wasm64 暂未提供 Batteries 包）会自动回退 wasm32。
+- wasm64 使用独立的内存护栏档位：Std + Mathlib 基线约 1.9 GiB，因此软/硬阈值提高到 90% / 97%，且空闲后延迟 30s 才软回收，避免刚停手就重建 Worker、重新解压挂载。
 
 ## 目录结构
 

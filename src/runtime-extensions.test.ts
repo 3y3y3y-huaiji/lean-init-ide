@@ -261,9 +261,13 @@ const createMockOpfs = (): {
 };
 
 describe('extensionMirrorFirst', () => {
-  it('国内语言/时区或显式 mirror 时优先镜像，其余保持 R2 优先', () => {
+  it('UTC+8 目标圈或显式 mirror 时优先镜像，其余保持 R2 优先', () => {
     expect(extensionMirrorFirst(null, 'zh-CN,zh;q=0.9', 'Asia/Shanghai')).toBe(true);
     expect(extensionMirrorFirst(null, 'en-US', 'Asia/Shanghai')).toBe(true);
+    expect(extensionMirrorFirst(null, 'en-US', 'Asia/Hong_Kong')).toBe(true);
+    expect(extensionMirrorFirst(null, 'en-US', 'Asia/Singapore')).toBe(true);
+    expect(extensionMirrorFirst(null, 'zh-CN', 'UTC')).toBe(false);
+    expect(extensionMirrorFirst(null, 'en-US', 'Asia/Tokyo')).toBe(false);
     expect(extensionMirrorFirst(null, 'en-US', 'UTC')).toBe(false);
     expect(extensionMirrorFirst('mirror', 'en-US', 'UTC')).toBe(true);
     expect(extensionMirrorFirst('cdn', 'zh-CN', 'Asia/Shanghai')).toBe(false);
@@ -278,7 +282,7 @@ describe('loadExtensionPacks', () => {
     vi.restoreAllMocks();
   });
 
-  it('中文环境扩展包优先请求魔搭镜像，而不是先撞同源 R2', async () => {
+  it('Asia/Shanghai 时区扩展包优先请求魔搭镜像，而不是先撞同源 R2', async () => {
     const opfs = createMockOpfs();
     const seenUrls: string[] = [];
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
@@ -290,6 +294,39 @@ describe('loadExtensionPacks', () => {
       return new Response('not found', { status: 404 });
     }) as unknown as typeof fetch;
 
+    const timeZoneSpy = vi
+      .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone: 'Asia/Shanghai' } as Intl.ResolvedDateTimeFormatOptions);
+    vi.stubGlobal('window', {});
+    try {
+      await loadExtensionPacks(['std'], undefined, 'wasm32', {
+        opfsStorage: opfs.storage,
+        fetchImpl,
+        createDecoder: async () => ({ init: async () => {}, decode: () => rawSmall }),
+      });
+    } finally {
+      timeZoneSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+
+    expect(seenUrls[0]?.startsWith('https://mirror.example.com/')).toBe(true);
+  });
+
+  it('非 Asia/Shanghai 时区（即使浏览器语言是中文）默认先请求同源 R2', async () => {
+    const opfs = createMockOpfs();
+    const seenUrls: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      seenUrls.push(url);
+      if (url.startsWith('https://mirror.example.com/')) {
+        return new Response(new Uint8Array(emptyIndexBytes), { status: 200 });
+      }
+      return new Response('not found', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const timeZoneSpy = vi
+      .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone: 'UTC' } as Intl.ResolvedDateTimeFormatOptions);
     vi.stubGlobal('window', {});
     vi.stubGlobal('navigator', { languages: ['zh-CN'], language: 'zh-CN' });
     try {
@@ -299,10 +336,11 @@ describe('loadExtensionPacks', () => {
         createDecoder: async () => ({ init: async () => {}, decode: () => rawSmall }),
       });
     } finally {
+      timeZoneSpy.mockRestore();
       vi.unstubAllGlobals();
     }
 
-    expect(seenUrls[0]?.startsWith('https://mirror.example.com/')).toBe(true);
+    expect(seenUrls[0]?.startsWith('/cdn/')).toBe(true);
   });
 
   it('wasm64 Std / Mathlib 兼容 .pack.zst 与清单 .pack.zst.bin，并使用清单 uncompressedSha256 读写 OPFS', async () => {
@@ -352,6 +390,20 @@ describe('loadExtensionPacks', () => {
       createDecoder: async () => decoder,
     });
     expect(seenUrls.some((u) => u.includes('lean-std-64-00.pack.zst.bin'))).toBe(false);
+  });
+
+  it('requireOpfs 时 OPFS 不可用直接报错，避免退回主线程 SAB 白占内存', async () => {
+    await expect(
+      loadExtensionPacks(['std'], undefined, 'wasm64', {
+        requireOpfs: true,
+        opfsStorage: {
+          getDirectory: async () => {
+            throw new Error('quota exceeded');
+          },
+        },
+        fetchImpl: vi.fn() as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow(/wasm64 扩展包需要 OPFS/);
   });
 
   it('wasm32 大分片走同源 Range 分片下载并推进实时进度；同源失败时不让镜像 CORS 掩盖真实错误', async () => {

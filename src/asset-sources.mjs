@@ -81,14 +81,6 @@ export const assetSources = (manifest, asset, primaryBaseUrl, options = {}) => {
 /** 只有大文件走 Range 分片；小文件由构建脚本直接下载/复制。 */
 export const rangedAssets = (manifest) => manifest.assets.filter((asset) => asset.ranged === true);
 
-const MAINLAND_CHINA_TIMEZONES = new Set([
-  'Asia/Shanghai',
-  'Asia/Chongqing',
-  'Asia/Harbin',
-  'Asia/Urumqi',
-  'Asia/Kashgar',
-]);
-
 /**
  * 合并 HTTP Accept-Language 头（若存在）与 Service Worker 侧的 navigator.languages / language。
  * 浏览器发起的子资源 fetch() 在进入 SW 时通常不带 Accept-Language 头，只读头会恒为 null。
@@ -105,34 +97,35 @@ export const pickClientLanguages = (headerValue, navigatorLanguages, navigatorLa
 };
 
 /**
- * 判断自动选源时是否应优先走国内镜像：
- * - 浏览器语言列表包含非禁用的中文条目（含中英双语设置），或
- * - 所在时区属于中国大陆（英文系统/英文界面下的国内用户同样走快源）。
+ * 自动选源时优先走国内镜像的时区白名单（UTC+8 圈）：
+ * 中国大陆 + 港澳台 + 新加坡 / 马来西亚。
+ *
+ * 不直接用 `getTimezoneOffset() === -480`，因为 UTC+8 还包含
+ * `Australia/Perth`、`Asia/Manila`、`Asia/Irkutsk` 等不在目标区域的流量。
+ * 其余时区（欧美、日韩、澳新等）一律默认 R2 优先，避免先撞魔搭再回退。
  * 只调整源顺序，不做硬路由：两个方向都保留完整回退。
  */
-export const prefersDomesticMirror = (acceptLanguage, timeZone) => {
-  if (typeof timeZone === 'string' && MAINLAND_CHINA_TIMEZONES.has(timeZone.trim())) {
-    return true;
-  }
-  const entries = (acceptLanguage ?? '').split(',');
-  for (const rawEntry of entries) {
-    const [rawTag, ...params] = rawEntry.split(';');
-    const tag = (rawTag ?? '').trim().toLowerCase();
-    if (!tag) continue;
-    const disabled = params.some((part) => {
-      const normalized = part.replace(/\s+/g, '').toLowerCase();
-      return (
-        normalized === 'q=0' ||
-        normalized === 'q=0.0' ||
-        normalized === 'q=0.00' ||
-        normalized === 'q=0.000'
-      );
-    });
-    if (disabled) continue;
-    if (tag === 'zh' || tag.startsWith('zh-')) return true;
-  }
-  return false;
-};
+const MIRROR_FIRST_TIMEZONES = new Set([
+  // 中国大陆（含历史/别名时区）
+  'Asia/Shanghai',
+  'Asia/Chongqing',
+  'Asia/Chungking',
+  'Asia/Harbin',
+  'Asia/Urumqi',
+  'Asia/Kashgar',
+  // 港澳台
+  'Asia/Hong_Kong',
+  'Asia/Macau',
+  'Asia/Macao',
+  'Asia/Taipei',
+  // 新加坡 / 马来西亚
+  'Asia/Singapore',
+  'Asia/Kuala_Lumpur',
+  'Asia/Kuching',
+]);
+
+export const prefersDomesticMirror = (timeZone) =>
+  typeof timeZone === 'string' && MIRROR_FIRST_TIMEZONES.has(timeZone.trim());
 
 /* ---------------------------------------------------------------------------
  * 诊断用的强制源开关：页面带 ?source=mirror|cdn|github 时，把对应的源排到最前。
@@ -150,12 +143,13 @@ export const SOURCE_PREFERENCE_CACHE = 'lean-source';
 export const SOURCE_PREFERENCE_KEY = '/__lean/source-preference';
 
 /**
- * 结合强制源开关、客户端语言与时区，决定本次下载使用的源顺序档位。
+ * 结合强制源开关与客户端时区，决定本次下载使用的源顺序档位。
+ * 语言参数仅为兼容既有调用签名保留，不参与判断。
  * 抽成纯函数便于单测，避免把分支留给被覆盖率排除的 sw.ts。
  */
-export const resolveSourceGroup = (mode, acceptLanguage, timeZone) => {
+export const resolveSourceGroup = (mode, _acceptLanguage, timeZone) => {
   if (mode === 'mirror') return 'domestic';
   if (mode === 'cdn') return 'overseas';
   if (mode === 'github') return 'github';
-  return prefersDomesticMirror(acceptLanguage, timeZone) ? 'domestic' : 'overseas';
+  return prefersDomesticMirror(timeZone) ? 'domestic' : 'overseas';
 };

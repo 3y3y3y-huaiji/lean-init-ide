@@ -1,3 +1,13 @@
+> [!IMPORTANT]
+> **本仓库为个人开发 Fork，官方主仓库已迁移至 [`Qedium/lean-init-ide`](https://github.com/Qedium/lean-init-ide)。**
+> 请前往主仓库点 Star、提交 Issue、参与 Discussions 并查看最新进度。
+>
+> **This repository is a personal development fork.** The official repository is
+> **[`Qedium/lean-init-ide`](https://github.com/Qedium/lean-init-ide)** —
+> please star, open issues, join Discussions, and follow the latest progress there.
+>
+> **在线体验 / Live demo：<https://criticalthinking.de5.net>**
+
 <h3><a href="README.md">English</a> | 简体中文</h3>
 
 # Lean Init IDE
